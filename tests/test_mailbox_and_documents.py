@@ -99,6 +99,7 @@ def test_mail_is_read_only_and_attachments_only_for_wanted_messages(secrets, mon
 def test_second_imap_run_fetches_only_new_uids(secrets, monkeypatch):
     secrets("icloud", "app-password\n")
     monkeypatch.setattr(mailbox_access.imaplib, "IMAP4_SSL", FakeIMAP)
+
     def wants(_message):
         return True
 

@@ -150,8 +150,10 @@ def feedback_draft(reply: Reply) -> str | None:
         return None
     role = (reply.role or "").strip()
     company = (reply.company or "").strip()
-    applied_for = f"the {role} role" + (f" at {company}" if company else "") if role else (
-        f"the role at {company}" if company else "the role I applied for"
+    applied_for = (
+        f"the {role} role" + (f" at {company}" if company else "")
+        if role
+        else (f"the role at {company}" if company else "the role I applied for")
     )
     return (
         "Hello,\n\n"

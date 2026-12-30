@@ -471,12 +471,15 @@ def test_auto_skips_duplicate_role_and_same_bank_needs_review(store, monkeypatch
     from eft.contracts import Assessment
 
     routes(monkeypatch, FakeRoute(questions=FORM))
-    applied = Posting(
-        "reed", "dup1", "Forward Deployed Engineer", "Acme Ltd", "Remote UK", "https://form.example.test/dup1", "external"
-    )
+    applied = Posting("reed", "dup1", "Forward Deployed Engineer", "Acme Ltd", "Remote UK", "https://form.example.test/dup1", "external")
     duplicate = Posting(
-        "reed", "dup2", "AI Forward Deployed Engineer - Hybrid", "Acme Ltd", "Remote UK",
-        "https://form.example.test/dup2", "external",
+        "reed",
+        "dup2",
+        "AI Forward Deployed Engineer - Hybrid",
+        "Acme Ltd",
+        "Remote UK",
+        "https://form.example.test/dup2",
+        "external",
     )
     with store.transaction():
         for posting in (applied, duplicate):

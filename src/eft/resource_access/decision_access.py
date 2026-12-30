@@ -166,8 +166,12 @@ def _opencode_extract(fields: dict, text: str, timeout: float, transport: httpx.
     http.require_network(OPENCODE_SOURCE)
     with http.sync_client(transport) as client:
         response = http.request_sync(
-            client, "POST", f"{OPENCODE_BASE}/openai/v1/chat/completions",
-            headers=_headers(OPENCODE_SOURCE, session=True), json=body, timeout=timeout,
+            client,
+            "POST",
+            f"{OPENCODE_BASE}/openai/v1/chat/completions",
+            headers=_headers(OPENCODE_SOURCE, session=True),
+            json=body,
+            timeout=timeout,
         )
     response.raise_for_status()
     content = _completion_text(response.json())

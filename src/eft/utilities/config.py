@@ -21,6 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]  # repository root (src layout)
 ASSETS_DIR = PACKAGE_DIR / "assets"
 CV_CSS = ASSETS_DIR / "cv.css"
 
+
 def _config_file() -> Path:
     requested = os.environ.get("EFT_CONFIG_FILE")
     if requested:

@@ -487,8 +487,7 @@ def test_onsite_and_fde_production_screeners_follow_the_bank():
     yn = ["Yes", "No"]
     assert value_of(q("a", "Are you comfortable working in an onsite setting?", "radio", yn, True)) == "Yes"
     live = (
-        "Have you personally taken an LLM, RAG or AI agent system into live production for an enterprise client, "
-        "beyond a proof of concept?"
+        "Have you personally taken an LLM, RAG or AI agent system into live production for an enterprise client, beyond a proof of concept?"
     )
     owned = "Have you owned a customer deployment through production rollout and post-launch support?"
     assert value_of(q("b", live, "radio", yn, True)) == "Yes"

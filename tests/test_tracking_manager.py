@@ -84,8 +84,13 @@ def test_feedback_request_drafts_are_written_for_rejections_only(store: JobStore
     from eft.contracts import Reply
 
     rejection = Reply(
-        msg_id="r1", received="2026-05-03T09:00:00", sender="hr@acme.co.uk", subject="Update",
-        kind="rejection", company="Acme Ltd", role="Engineer",
+        msg_id="r1",
+        received="2026-05-03T09:00:00",
+        sender="hr@acme.co.uk",
+        subject="Update",
+        kind="rejection",
+        company="Acme Ltd",
+        role="Engineer",
     )
     interview = Reply(msg_id="r2", received="2026-05-04T09:00:00", sender="hr@beta.co.uk", subject="Interview", kind="interview")
     store.save_reply(rejection)
@@ -120,6 +125,7 @@ def test_feedback_requests_are_sent_once_to_human_email_rejections(store: JobSto
 
     class FakeMail:
         sent: list = []
+
         def send_feedback(self, msg_id, to_address, subject, body):
             self.sent.append((msg_id, to_address, subject))
             return True
@@ -127,11 +133,20 @@ def test_feedback_requests_are_sent_once_to_human_email_rejections(store: JobSto
     monkeypatch.setitem(config.MAIL, "send_feedback", True)
     fake = FakeMail()
     human = Reply(
-        msg_id="r1", received="2026-05-03T09:00:00", sender="hr@acme.co.uk", subject="Update",
-        kind="rejection", company="Acme", role="Engineer",
+        msg_id="r1",
+        received="2026-05-03T09:00:00",
+        sender="hr@acme.co.uk",
+        subject="Update",
+        kind="rejection",
+        company="Acme",
+        role="Engineer",
     )
     no_reply = Reply(
-        msg_id="r2", received="2026-05-04T09:00:00", sender="no-reply@workablemail.com", subject="Update", kind="rejection",
+        msg_id="r2",
+        received="2026-05-04T09:00:00",
+        sender="no-reply@workablemail.com",
+        subject="Update",
+        kind="rejection",
     )
     store.save_reply(human)
     store.save_reply(no_reply)

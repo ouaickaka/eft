@@ -231,9 +231,7 @@ class JobStore:
             path = config.warehouse_path()
             legacy = config.legacy_db_path()
             if legacy.exists() and not path.exists():
-                raise EftError(
-                    f"{legacy.name} is from before the medallion layout and is not used any more: run `eft migrate-legacy` once"
-                )
+                raise EftError(f"{legacy.name} is from before the medallion layout and is not used any more: run `eft migrate-legacy` once")
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(self.path)

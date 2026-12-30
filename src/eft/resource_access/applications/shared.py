@@ -96,9 +96,6 @@ def _install_asset_blocking(context: Any) -> None:
         context.route("**/*", handler)
 
 
-
-
-
 _BLOOD_LOCK = threading.Lock()
 _BLOOD_SERVER: dict[str, Any] = {"process": None, "url": None}
 
@@ -163,6 +160,7 @@ def _blood_server_url() -> str:
         _BLOOD_SERVER.update(process=proc, url=url)
         atexit.register(_stop_blood_server)
         return url
+
 
 # Runs in the browser, once per read. `root` is the form element (a Locator scope) or undefined (a page or frame).
 # It returns every visible field in document order; the index is the field's position in querySelectorAll, which is the
