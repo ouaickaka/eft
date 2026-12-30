@@ -38,6 +38,7 @@ def filter_jobs(
     work: str | None = None,
     source: str | None = None,
     since: str | None = None,
+    boost: dict[tuple[str, str], int] | None = None,
 ) -> list[StoredJob]:
     needle = (query or "").strip().lower()
     kept = []
@@ -55,7 +56,8 @@ def filter_jobs(
         if since and (job.first_seen or "")[:10] < since:
             continue
         kept.append(job)
-    return sorted(kept, key=lambda job: -score_of(job))
+    boost = boost or {}
+    return sorted(kept, key=lambda job: -(score_of(job) + boost.get(job.key, 0)))
 
 
 def parse_date(value: str, field: str = "date") -> str:

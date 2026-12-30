@@ -72,6 +72,35 @@ Exit codes: 0 ok, 1 failure, 2 bad usage. `daily` keeps going past a failing ste
 `rebuild` is offline by policy: it reads what was recorded. `--refresh-decisions` is the only way it calls the AI provider,
 and it costs money. See [docs/architecture.md](docs/architecture.md) for the layers and the flows.
 
+## Companies that interview with real work
+
+[hiring-without-whiteboards](https://github.com/poteto/hiring-without-whiteboards) is a community list, started by
+Lauren Tan (poteto) and MIT licensed, of companies whose interviews resemble the work rather than CS trivia. eft can use
+it. Add to `config.toml`:
+
+```toml
+[whiteboards]
+enabled = true
+discover = true
+rank_points = 5
+boards_per_run = 25
+```
+
+- **`enabled`** marks listed companies with ✓ in the shortlist, screened and today reports, with the reported interview
+  process below the table. `jobs_get`, `jobs_today` and the interview prep carry the same report. A listed company ranks
+  as if it scored `rank_points` more. Scores, filters, red flags, the daily caps and what the bandit learns are unchanged.
+- **`discover`** also reads the Greenhouse, Lever and Ashby boards of listed companies that are in the UK or remote. A
+  board is used only when the list or the company's careers page links to it, or its adverts mention the company's
+  website. At most `boards_per_run` new companies are looked up per search, so the whole list takes several runs. Jobs
+  found this way are ordinary jobs: they can be picked, and sent by `eft apply --auto`. Each is screened, which costs what
+  any screening costs.
+
+What the list says is a report, not a promise: entries can be old, or about one team. Not being listed says nothing. A
+job is matched by its board, by the company's own website (a domain that resembles its name), or by an identical and distinctive name for a company listed in
+the UK or remote; when unsure there is no mark. The list is fetched once per search, kept in the raw store, and the last
+good copy is used when GitHub cannot be reached. `eft discover --only ...` does not run discovery unless it names
+`whiteboards`.
+
 ## Application routes (browser forms)
 
 The apply step fills an application form in a browser for these sites: Ashby, Greenhouse, Lever, Workable

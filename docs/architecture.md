@@ -10,7 +10,7 @@ Clients         clients/cli.py  ·  clients/mcp_server.py (tools, prompts, resou
    │  call managers only (the MCP SDK is imported by clients/ and nothing else)
 Managers        managers/search_manager.py  ·  tracking_manager.py  ·  query_manager.py  ·  ops_manager.py  ·  apply_manager.py
    │  call engines and resource access; never each other
-Engines         engines/filtering · screening · matching · selection · reply · search · disclosure · answer_prompt · application
+Engines         engines/filtering · screening · matching · company · selection · reply · search · disclosure · answer_prompt · application
    │  pure: no I/O
 ResourceAccess  resource_access/postings_access (+ postings/*) · advert · apply_links · decision · mailbox · attachment
                 · document · report · problem · raw_store (bronze) · identity + job_store (silver, gold) · application (route registry, per-job files; browser routes in applications/)
@@ -31,6 +31,8 @@ managers may read bronze but never write it, and that only `resource_access/appl
 |---|---|---|
 | Job sources and their APIs (Adzuna, Reed, Jooble, Greenhouse/Lever/Ashby, HN "Who is hiring?", YC jobs) | `resource_access/postings/*.py`, `postings_access.fetch_postings` | one adapter file and `config.toml` (its `parse_recorded` must replay what its `fetch` records) |
 | Which apply URLs the apply step can route (ATS hosts); reading UK places and closed remote offers from free text | `resource_access/ats_links.py`, `resource_access/location_text.py` | those files |
+| The community list of companies that interview with real work: its format, the copy kept, the boards found | `resource_access/company_directory.py`, `postings/whiteboards.py` | those two files |
+| Which job is at a listed company (a wrong match is worse than none), and what that is worth in ranking | `engines/company_engine.py` (`Matcher`, `rank_points`) | one file |
 | LinkedIn public search markup, rate limits | `postings/linkedin_public.py`, `advert_access._linkedin` | those two files |
 | Full advert fetching per site | `resource_access/advert_access.py` | one file |
 | Aggregator links (Adzuna, Jooble) to the employer's apply address: which links, redirect rules, bot-check detection, pacing | `resource_access/apply_links.py`, stored in `job_sources.apply_url` | that file and `config`-free constants in it |
@@ -112,7 +114,7 @@ more, and `eft migrate-legacy` reads it once, read-only.
 
 ### Bronze: the rule for recording
 
-- **Kinds:** `posting` (a search response, keyed by its query), `advert` (an advert page or JSON, keyed by the job's
+- **Kinds:** `directory` (the community company list, one record a day), `posting` (a search response, keyed by its query), `advert` (an advert page or JSON, keyed by the job's
   `ext_id`), `decision` and `extraction` (the Jev and Clairic request with its answer), `email` (a job mail, raw RFC822,
   keyed by its Message-ID), `attachment` (the bytes of a mail attachment), `writing` (the writer's request and its answer,
   so a dry run and the submit after it send the same words) and `application` (every apply run record, keyed by job, mode

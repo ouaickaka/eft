@@ -12,10 +12,11 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from eft.contracts import EftError, Match, OfflineError, Pick, StoredJob, TailoredCv, is_applied
-from eft.engines import filtering_engine, matching_engine, screening_engine, selection_engine
+from eft.engines import company_engine, filtering_engine, matching_engine, screening_engine, selection_engine
 from eft.resource_access import (
     advert_access,
     apply_links,
+    company_directory,
     decision_access,
     document_access,
     job_store,
@@ -43,6 +44,11 @@ def _store(store: job_store.JobStore | None) -> job_store.JobStore:
     return store if store is not None else job_store.JobStore()
 
 
+def _listed(jobs, directory) -> dict:
+    """The jobs that are at a company on the community list, by key. Empty when that feature is off."""
+    return company_engine.Matcher(directory.load()).matches(jobs)
+
+
 def estimate_search_spend(*, store: job_store.JobStore | None = None) -> dict[str, float | int]:
     """What a search would spend on Jev screening before it runs: unscreened shortlisted jobs x the per-job planning cost.
 
@@ -64,6 +70,7 @@ def discover(
     store: job_store.JobStore | None = None,
     postings=postings_access,
     reports=report_access,
+    directory=company_directory,
     now: datetime | None = None,
 ) -> int:
     """Fetch postings (or re-score stored ones), record them, and write the shortlist. Returns the ranked count."""
@@ -73,7 +80,16 @@ def discover(
         found, failed = db.load_rescore_postings(), []
     else:
         names = only or list(config.SEARCH["sources"])
-        batch = http.run(lambda gateway: postings.fetch_postings(gateway, names, now))
+        rules = config.WHITEBOARDS
+        if not only and rules["enabled"] and rules["discover"]:
+            names = list(dict.fromkeys([*names, "whiteboards"]))
+
+        async def gather(gateway: http.Gateway):
+            if rules["enabled"]:
+                await directory.refresh(gateway, now)
+            return await postings.fetch_postings(gateway, names, now)
+
+        batch = http.run(gather)
         found, failed = batch.postings, batch.failed_sources
 
     scored = []
@@ -91,7 +107,11 @@ def discover(
             if assessment.score and not applied:
                 scored.append((assessment.score, posting, assessment))
     ranked = filtering_engine.dedupe_roles(scored)
-    reports.write_shortlist(ranked, new, now)
+    listed = _listed([posting for _, posting, _ in ranked], directory)
+    if listed:
+        points = company_engine.rank_points(listed)
+        ranked.sort(key=lambda entry: -(entry[0] + points.get(entry[1].key, 0)))
+    reports.write_shortlist(ranked, new, now, listed)
     log.info("shortlist: %d roles -> data/shortlist.md (%d new rows)", len(ranked), new)
     if failed:
         raise EftError(f"sources failed: {', '.join(failed)} (the other sources were saved)")
@@ -105,6 +125,7 @@ def screen(
     adverts=advert_access,
     decisions=decision_access,
     reports=report_access,
+    directory=company_directory,
     rescreen: bool = False,
 ) -> int:
     """Fetch full adverts, ask Jev about each shortlisted job, and store the screening. Returns jobs saved.
@@ -148,7 +169,12 @@ def screen(
         log.info("%d screenings have no recorded answer in bronze and kept their stored result", not_in_bronze)
 
     screened = db.screened_shortlist()
-    reports.write_screened(screening_engine.dedupe_screened(screened), total_screened=len(screened))
+    shown = screening_engine.dedupe_screened(screened)
+    listed = _listed(shown, directory)
+    if listed:
+        points = company_engine.rank_points(listed)
+        shown = sorted(shown, key=lambda job: -((job.final_score or 0) + points.get(job.key, 0)))
+    reports.write_screened(shown, total_screened=len(screened), listed=listed)
     return saved
 
 
@@ -321,6 +347,7 @@ def pick(
     *,
     store: job_store.JobStore | None = None,
     reports=report_access,
+    directory=company_directory,
 ) -> list[Pick]:
     """Choose today's applications from the eligible pools and record them.
 
@@ -333,16 +360,17 @@ def pick(
         picks = db.planned_picks(today)
         counts = db.plan_counts(today)
         if counts is not None:
-            reports.write_today(today, picks, *counts)
+            reports.write_today(today, picks, *counts, _listed([p.job for p in picks], directory))
         log.info("plan for %s already exists: %d picks kept, nothing added", today, len(picks))
         return picks
     exploit, explore = selection_engine.eligible(db.load_all_jobs(), db.application_keys())
     stats = selection_engine.arm_stats(db.outcomes_by_arm())
-    picks = selection_engine.draw(exploit, explore, stats, today)
+    listed = _listed([*exploit, *explore], directory)
+    picks = selection_engine.draw(exploit, explore, stats, today, company_engine.rank_points(listed))
     with db.transaction():
         db.insert_picks(picks, today)
         db.record_plan(today, len(exploit), len(explore))
-    reports.write_today(today, picks, len(exploit), len(explore))
+    reports.write_today(today, picks, len(exploit), len(explore), listed)
     pools = {name: sum(1 for p in picks if p.pool == name) for name in (selection_engine.POOL_BEST, selection_engine.POOL_POT_LUCK)}
     log.info(
         "picked %d: %s | candidates: %d best, %d pot luck | arms with data: %d",

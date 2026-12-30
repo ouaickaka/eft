@@ -28,7 +28,7 @@ from typing import Any
 
 from eft.utilities import config
 
-KINDS = ("posting", "advert", "decision", "extraction", "email", "attachment", "writing", "application", "apply_link")
+KINDS = ("posting", "advert", "decision", "extraction", "email", "attachment", "writing", "application", "apply_link", "directory")
 MANIFEST_NAME = "manifest.db"
 
 _SCHEMA = (

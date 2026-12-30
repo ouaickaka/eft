@@ -27,8 +27,8 @@ from pathlib import Path
 from typing import Any
 
 from eft.contracts import Answer, ApplicationRun, EftError, FormQuestion, StoredJob, is_applied
-from eft.engines import application_engine, disclosure_engine, screening_engine, selection_engine
-from eft.resource_access import application_access, decision_access, job_store
+from eft.engines import application_engine, company_engine, disclosure_engine, screening_engine, selection_engine
+from eft.resource_access import application_access, company_directory, decision_access, job_store
 from eft.resource_access import applications as route_adapters
 from eft.utilities import config
 
@@ -448,7 +448,8 @@ def auto_candidates(db: job_store.JobStore) -> list[StoredJob]:
         if _HAND_ONLY.search(str(last.get("error") or "")) or _needs_review_same_bank(last):
             continue
         jobs.append(job)
-    return sorted(jobs, key=lambda job: -(job.final_score or 0))
+    points = company_engine.rank_points(company_engine.Matcher(company_directory.load()).matches(jobs))
+    return sorted(jobs, key=lambda job: -((job.final_score or 0) + points.get(job.key, 0)))
 
 
 def auto(

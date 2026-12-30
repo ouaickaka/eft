@@ -14,7 +14,16 @@ from typing import Any
 
 from eft.contracts import Assessment, EftError, Match, Posting, Reply, Screening, StoredAttachment
 from eft.engines import disclosure_engine, filtering_engine, reply_engine
-from eft.resource_access import advert_access, apply_links, job_store, postings_access, problem_access, raw_store, report_access
+from eft.resource_access import (
+    advert_access,
+    apply_links,
+    company_directory,
+    job_store,
+    postings_access,
+    problem_access,
+    raw_store,
+    report_access,
+)
 from eft.utilities import config
 
 log = logging.getLogger(__name__)
@@ -227,7 +236,11 @@ def prune_bronze(days: int | None = None, *, now: datetime | None = None, store:
     linked = {r.msg_id for r in db.load_replies(all_kinds=True) if reply_engine.linked_to_application(r, applications)}
     linked_shas = db.attachment_shas_for(linked)
 
+    last_list = company_directory.last_good()  # the copy in use while the list cannot be fetched
+
     def protected(record: raw_store.RawRecord) -> bool:
+        if record.kind == company_directory.KIND:
+            return last_list is not None and record.id == last_list[0].id
         if record.kind == "email":
             return record.query.get("msg_id") in linked
         if record.kind == "attachment":

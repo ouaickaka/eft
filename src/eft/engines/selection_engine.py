@@ -91,8 +91,19 @@ def arm_stats(outcomes: Iterable[tuple[str, str]]) -> ArmStats:
     return stats
 
 
-def draw(exploit: list[StoredJob], explore: list[StoredJob], stats: ArmStats, today: str) -> list[Pick]:
-    """Today's picks. Deterministic for a given date, so a re-run gives the same day."""
+def draw(
+    exploit: list[StoredJob],
+    explore: list[StoredJob],
+    stats: ArmStats,
+    today: str,
+    boost: dict[tuple[str, str], int] | None = None,
+) -> list[Pick]:
+    """Today's picks. Deterministic for a given date, so a re-run gives the same day.
+
+    boost: score points a job counts extra in the draw. It scales that job's draw only: the arms, what they learn from, the
+    pools and the hard rules are the same with and without it.
+    """
+    boost = boost or {}
     rnd = random.Random(today)
     scored: list[tuple[float, StoredJob, str, str]] = []
     for pool, jobs in ((POOL_BEST, exploit), (POOL_POT_LUCK, explore)):
@@ -102,6 +113,7 @@ def draw(exploit: list[StoredJob], explore: list[StoredJob], stats: ArmStats, to
             theta = rnd.betavariate(1 + positive, PRIOR_B + negative)
             if pool == POOL_BEST:
                 theta *= 1.0 + EXPLOIT_BOOST * (job.final_score or 0)
+            theta *= 1.0 + EXPLOIT_BOOST * boost.get(job.key, 0)
             scored.append((theta, job, pool, arm))
     scored.sort(key=lambda entry: -entry[0])
 

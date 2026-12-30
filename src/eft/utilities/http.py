@@ -46,6 +46,8 @@ HOST_LIMITS = {
     "opencode": 8,
     "hn": 1,
     "yc": 1,
+    "whiteboards": 1,  # the community list on GitHub
+    "careers": 4,  # one careers page each of companies on that list
 }
 # Sent by the adapters of sources that publish a public API or public pages: say who is asking, rather than look like a browser.
 POLITE_USER_AGENT = f"eft/0.1 (personal job-search script; contact {config.PROFILE_FIELDS['email']})"

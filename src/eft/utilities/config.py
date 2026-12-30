@@ -97,6 +97,8 @@ BROWSER: dict = {
     "block_heavy_assets": True,
     **_RAW.get("browser", {}),
 }
+# The hiring-without-whiteboards community list. No table, or enabled = false, changes nothing at all.
+WHITEBOARDS: dict = {"enabled": False, "discover": False, "rank_points": 5, "boards_per_run": 25, **_RAW.get("whiteboards", {})}
 ANSWERS: dict = _RAW["answers"]
 PROFILE_FIELDS: dict = _RAW["profile"]  # contact details and CV path for the apply step
 BASE_CV_PDF: Path = _path_from(PROFILE_FIELDS.get("cv_pdf", ""), "data/cv.pdf")

@@ -5,8 +5,11 @@ Plain dataclasses only: no sqlite rows, HTTP responses, parsed HTML or PDF objec
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 SHORTLIST = "shortlist"
 FILTERED = "filtered:"
@@ -24,6 +27,84 @@ class OfflineError(EftError):
 def is_applied(status: str | None) -> bool:
     """Same rule as the old `status like 'applied%'` (case-insensitive prefix)."""
     return (status or "").lower().startswith(APPLIED)
+
+
+BOARD_HOSTS = {
+    "greenhouse": ("boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io"),
+    "lever": ("jobs.lever.co",),
+    "ashby": ("jobs.ashbyhq.com",),
+}
+
+
+def board_of(url: str | None) -> tuple[str, str] | None:
+    """(kind, slug) when this address is a page of a public Greenhouse, Lever or Ashby board, else None."""
+    try:
+        parts = urlsplit((url or "").strip())
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return None
+    kind = next((name for name, hosts in BOARD_HOSTS.items() if host in hosts), None)
+    if kind is None:
+        return None
+    path = [piece for piece in parts.path.split("/") if piece]
+    slug = path[0] if path else ""
+    if slug == "embed":
+        slug = (parse_qs(parts.query).get("for") or [""])[0]
+    return (kind, slug) if slug.replace("-", "").replace("_", "").replace(".", "").isalnum() else None
+
+
+# Sites that host many companies' pages: an address there does not say which company it is.
+SHARED_SITES = ("github.com", "gitlab.com", "notion.so", "linkedin.com", "workable.com", "greenhouse.io", "lever.co",
+                "ashbyhq.com", "smartrecruiters.com", "rippling.com", "ycombinator.com", "medium.com", "angel.co",
+                "wellfound.com", "docs.google.com", "bit.ly", "forms.gle", "adzuna.co.uk", "reed.co.uk", "jooble.org")  # fmt: skip
+
+
+def squash(text: str) -> str:
+    """'Hello Fresh!' -> 'hellofresh', 'CI&T' -> 'ciandt', for comparing a name with a slug or a domain."""
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower().replace("&", "and")
+    return re.sub(r"[^a-z0-9]", "", plain)
+
+
+def site_of(url: str | None) -> str | None:
+    """The website an address is on ('careers.acme.com' and 'www.acme.com' are 'acme.com'), or None for a shared site."""
+    try:
+        host = (urlsplit(url or "").hostname or "").lower()
+    except ValueError:
+        return None
+    host = re.sub(r"^(www|careers|jobs|apply)\.", "", host)
+    if not host or any(host == site or host.endswith("." + site) for site in SHARED_SITES):
+        return None
+    return host
+
+
+@dataclass(frozen=True)
+class ListedCompany:
+    """One entry of the hiring-without-whiteboards community list. Every text field is third-party text."""
+
+    name: str
+    url: str
+    places: str
+    process: str  # how the list says they interview; '' when it says nothing
+    uk: bool = False  # a UK place is named
+    remote: bool = False  # remote, and not only for places outside the UK
+    boards: tuple[tuple[str, str], ...] = ()  # job boards known to be theirs, as (kind, slug)
+
+    @property
+    def one_team(self) -> bool:
+        """The entry is about one team or role ("Capgemini UK Java Team"), not the whole employer."""
+        return re.search(r"\b(teams?|program|engineer)\b", self.name, re.I) is not None
+
+    @property
+    def site(self) -> str | None:
+        """The company's own website, from its listed link. Only a domain that resembles its name counts, because a link
+        can also point at a hiring service that many companies use."""
+        host = site_of(self.url)
+        name = squash(self.name)
+        for label in (host or "").split(".")[:-1]:
+            label = label.replace("-", "")
+            if len(label) >= 3 and label not in ("com", "net", "org") and name and (label in name or name in label):
+                return host
+        return None
 
 
 @dataclass

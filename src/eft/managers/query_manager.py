@@ -13,8 +13,16 @@ from pathlib import Path
 from typing import Any
 
 from eft.contracts import EftError, Reply
-from eft.engines import disclosure_engine, filtering_engine, matching_engine, screening_engine, search_engine, selection_engine
-from eft.resource_access import document_access, job_store, report_access
+from eft.engines import (
+    company_engine,
+    disclosure_engine,
+    filtering_engine,
+    matching_engine,
+    screening_engine,
+    search_engine,
+    selection_engine,
+)
+from eft.resource_access import company_directory, document_access, job_store, report_access
 from eft.utilities import config
 
 log = logging.getLogger(__name__)
@@ -66,8 +74,28 @@ def _pools(db: job_store.JobStore) -> dict[tuple[str, str], str]:
     return pools
 
 
-def _summary(job, pool: str | None) -> dict[str, Any]:
+LIST_CREDIT = "hiring-without-whiteboards, a community list (https://github.com/poteto/hiring-without-whiteboards)"
+
+
+def _matcher() -> company_engine.Matcher:
+    return company_engine.Matcher(company_directory.load())
+
+
+def _interview(company) -> dict[str, Any]:
+    """What the community list reports about a company's interviews. Its text is third-party: cleaned, and marked so."""
     return {
+        "reported_by": LIST_CREDIT,
+        "listed_as": disclosure_engine.clean_text(company.name, 100)[0],
+        "listed_places": disclosure_engine.clean_text(company.places, 200)[0],
+        "reported_process": disclosure_engine.clean_text(company.process, company_directory.PROCESS_LIMIT)[0],
+        "note": "A report by the list, possibly out of date or about another team. Not a promise.",
+    }
+
+
+def _summary(job, pool: str | None, matcher: company_engine.Matcher) -> dict[str, Any]:
+    listed = {"interview_listed": True} if matcher.find(job) else {}
+    return {
+        **listed,
         "job_id": job_id_of(job),
         "title": job.title,
         "company": job.company,
@@ -102,8 +130,10 @@ def search(
     since_iso = search_engine.parse_date(since, "since") if since else None
     db = _store(store)
     pools = _pools(db)
+    matcher = _matcher()
+    shortlisted = db.shortlist()
     matches = search_engine.filter_jobs(
-        db.shortlist(),
+        shortlisted,
         pools=pools,
         query=query,
         pool=pool,
@@ -111,10 +141,11 @@ def search(
         work=work,
         source=source,
         since=since_iso,
+        boost=company_engine.rank_points(matcher.matches(shortlisted)),
     )
     items, next_cursor = search_engine.page(matches, cursor, limit)
     return {
-        "jobs": [_summary(job, pools.get(job.key)) for job in items],
+        "jobs": [_summary(job, pools.get(job.key), matcher) for job in items],
         "total_matching": len(matches),
         "next_cursor": next_cursor,
     }
@@ -131,8 +162,9 @@ def get(job_id: str, response_format: str = "concise", *, store: job_store.JobSt
     detailed = response_format == "detailed"
     limit = DETAILED_ADVERT_CHARS if detailed else CONCISE_ADVERT_CHARS
     advert, truncated = disclosure_engine.clean_text(screening_engine.with_spec(job.description, job.spec_text), limit)
+    matcher = _matcher()
     result: dict[str, Any] = {
-        **_summary(job, _pools(db).get(job.key)),
+        **_summary(job, _pools(db).get(job.key), matcher),
         "status": job.status,
         "apply_type": job.apply_type,
         "response_format": response_format,
@@ -141,6 +173,9 @@ def get(job_id: str, response_format: str = "concise", *, store: job_store.JobSt
         "untrusted_fields": ["advert_text"],
         "hint": None,
     }
+    if company := matcher.find(job):
+        result["interview"] = _interview(company)
+        result["untrusted_fields"] = ["advert_text", "interview"]
     if truncated and not detailed:
         result["hint"] = "advert_text is truncated; call jobs_get with response_format='detailed' for up to 6000 characters"
     if detailed:
@@ -189,8 +224,10 @@ def today(day: str | None = None, *, store: job_store.JobStore | None = None) ->
     db = _store(store)
     day = search_engine.parse_date(day, "date") if day else date.today().isoformat()
     cutoff = (date.fromisoformat(day) - timedelta(days=REPLY_WINDOW_DAYS)).isoformat()
+    matcher = _matcher()
     picks = [
         {
+            **({"interview": _interview(company), "untrusted_fields": ["interview"]} if (company := matcher.find(p.job)) else {}),
             "job_id": job_id_of(p.job),
             "title": p.job.title,
             "company": p.job.company,
