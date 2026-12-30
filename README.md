@@ -8,6 +8,11 @@ One-click deploy uses Cloudflare Workers Builds + a Container. Before deploying,
 `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, and `EFT_PROFILE_KEY` (encrypts the browser profile in R2).
 The Worker runs `eft daily` and a capped `eft apply --auto` on its cron schedule; it is not publicly routed.
 
+A run that cannot restore its state from R2 does nothing. Each send is recorded in R2
+(`data/applications/<job>/submitting.json`) before the click and marked `sent` after it, so a run that dies never applies
+twice. The dashboard says when a run failed, died or did not start, and lists the sends to check by hand. For one of
+those: if the employer has it, set `"state": "sent"` in that file in R2; if not, delete the file.
+
 To serve it on your own domain, copy `wrangler.jsonc` to the ignored `wrangler.local.jsonc` and add
 `"routes": [{ "pattern": "eft.example.com", "custom_domain": true }]`. `npm run deploy` then uses that file.
 

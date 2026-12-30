@@ -6,7 +6,7 @@ import json
 from collections import Counter
 from datetime import UTC, date, datetime
 
-from eft.resource_access import job_store, report_access
+from eft.resource_access import application_access, job_store, report_access
 from eft.utilities import config
 
 
@@ -32,6 +32,12 @@ def build_summary(store: job_store.JobStore | None = None) -> dict:
         "last_run": last_run,
         "applications_total": len(applied),
         "applications_today": sum(1 for a in applied if (a.applied_on or "")[:10] == today),
+        # Sends the warehouse does not have. "sending" means nobody knows whether it went out: the owner checks.
+        "check_sends": [
+            {name: record[name] for name in ("job", "company", "title", "at", "state")}
+            for record in application_access.send_records()
+            if not db.job_is_applied(record["key"])
+        ],
         "outcomes": dict(outcomes),
         "replies": dict(Counter(r.kind for r in replies)),
         "shortlist_total": len(db.screened_shortlist()),

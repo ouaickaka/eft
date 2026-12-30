@@ -181,6 +181,11 @@ bronze". `--refresh-decisions` allows only `openrouter`.
 
 ## Use cases and call chains
 
+**A cloud run (`cloudflare/`):** `runs.js` starts the container, keeps its Durable Object alive with an alarm (Cloudflare
+otherwise stops the container after about 16 minutes) and records each run's end in R2 `control/run_status.json`.
+`run.sh` restores `data/` from R2, runs eft and syncs it back; `application_access` stores each send record in R2 as it
+happens, and `apply_manager` counts any record the warehouse lacks as sent.
+
 **Apply (`eft apply`, `jobs_apply`):** `cli._apply` or `mcp_server.jobs_apply` → `apply_manager.dry_run` or `submit` →
 for each job: `application_access.select_route` (none means `manual`), the route's `open`, `read_questions`,
 `application_engine.resolve`, then `decision_access.decide` (Jev choices) and `decision_access.write` plus a fact-check

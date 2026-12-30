@@ -7,17 +7,24 @@ playwright. The routes are registered by resource_access/applications/ when the 
 
 Files, one folder per job: data/applications/<source>-<ext_id>/
   run.json         the latest run (questions, answers with their sources, status, fingerprint). bronze keeps every run.
-  submitting.json  written before the submit click and removed once the result is recorded. While it exists the job is
-                   never submitted again: a crash mid-submit leaves it, so a person checks the employer's site first.
+  submitting.json  the send record: written before the submit click with state "sending", rewritten as "sent" once the
+                   result is known, removed only when the site clearly did not take the form. While it exists the job is
+                   never submitted again. "sending" left behind means nobody knows whether it went out: the owner checks.
   evidence.json    what the route returned after a submit
   *.png            screenshots
 The kill switch is data/STOP: while it exists nothing is submitted.
+
+A container's disk dies with it, so when EFT_STATE_REMOTE names the stored copy of data/ (cloudflare/run.sh sets it) the
+send record is copied there with rclone as it changes, not only by the sync at the end of the run.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -25,6 +32,8 @@ from eft.contracts import Answer, EftError, FormQuestion, StoredJob
 from eft.resource_access import raw_store
 from eft.utilities import config
 
+log = logging.getLogger(__name__)
+REMOTE_ENV = "EFT_STATE_REMOTE"
 APPLICATION_KIND = "application"  # bronze kind: one payload per run record
 RUN_FILE = "run.json"
 SUBMITTING_FILE = "submitting.json"
@@ -129,8 +138,39 @@ def read_run(job_key: tuple[str, str]) -> dict[str, Any] | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def _remote(command: str, path: Path) -> None:
+    """Copy one file under data/ to the stored copy of data/, or delete it there. Nothing to do without one (a local run)."""
+    base = os.environ.get(REMOTE_ENV)
+    if not base:
+        return
+    target = f"{base}/{path.relative_to(config.DATA_DIR).as_posix()}"
+    args = ["copyto", str(path), target] if command == "save" else ["deletefile", target]
+    subprocess.run(["rclone", *args], check=True, capture_output=True, timeout=120)
+
+
+def _put_send_record(job_key: tuple[str, str], record: dict[str, Any]) -> Path:
+    path = folder_for(job_key) / SUBMITTING_FILE
+    path.write_text(json.dumps(record, indent=2, ensure_ascii=False, default=str) + "\n")
+    return path
+
+
 def write_submitting(job_key: tuple[str, str], record: dict[str, Any]) -> None:
-    (folder_for(job_key) / SUBMITTING_FILE).write_text(json.dumps(record, indent=2, ensure_ascii=False, default=str) + "\n")
+    """Save the intention to send, durably. Raises when it cannot be stored: then the caller must not send."""
+    path = _put_send_record(job_key, {**record, "state": "sending"})
+    try:
+        _remote("save", path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        clear_submitting(job_key)
+        raise EftError(f"not sent: the record of the send could not be stored first ({type(exc).__name__})") from exc
+
+
+def mark_sent(job_key: tuple[str, str], record: dict[str, Any]) -> None:
+    """The application went out. A failed copy is only logged: the stored record stays "sending", so it is not resent."""
+    path = _put_send_record(job_key, {**record, "state": "sent"})
+    try:
+        _remote("save", path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.error("sent, but the stored record still says sending: %s", type(exc).__name__)
 
 
 def submission_in_progress(job_key: tuple[str, str]) -> bool:
@@ -138,7 +178,28 @@ def submission_in_progress(job_key: tuple[str, str]) -> bool:
 
 
 def clear_submitting(job_key: tuple[str, str]) -> None:
-    (_folder(job_key) / SUBMITTING_FILE).unlink(missing_ok=True)
+    """The site did not take the form, so the job may be tried again."""
+    path = _folder(job_key) / SUBMITTING_FILE
+    path.unlink(missing_ok=True)
+    try:
+        _remote("remove", path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("could not remove the stored send record: %s", type(exc).__name__)
+
+
+def send_records() -> list[dict[str, Any]]:
+    """Every send record, with "key" (source, ext_id) added. One that cannot be read counts as "sending"."""
+    records = []
+    for path in sorted(config.applications_dir().glob(f"*/{SUBMITTING_FILE}")):
+        try:
+            found = json.loads(path.read_text())
+        except (OSError, ValueError):
+            found = {}
+        blank = {"job": path.parent.name, "company": "", "title": "", "apply_type": "", "route": "", "at": "", "state": "sending"}
+        record = {**blank, **(found if isinstance(found, dict) else {})}
+        source, _, ext_id = str(record["job"]).partition(":")
+        records.append({**record, "key": (source, ext_id)})
+    return records
 
 
 def write_evidence(job_key: tuple[str, str], evidence: dict[str, Any]) -> Path:

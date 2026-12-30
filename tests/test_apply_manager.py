@@ -156,7 +156,7 @@ def test_a_submit_sends_records_the_evidence_and_marks_the_job_applied(store, mo
     evidence_file = config.applications_dir() / "reed-20" / "evidence.json"
     assert json.loads(evidence_file.read_text())["reference"] == "R-42"
     assert run.evidence["file"] == str(evidence_file)
-    assert not application_access.submission_in_progress(("reed", "20"))
+    assert [(r["job"], r["state"]) for r in application_access.send_records()] == [("reed:20", "sent")]
     assert store.job_is_applied(("reed", "20"))
     assert store.find_job(("reed", "20")).status == f"applied: {TODAY}"
     row = store._conn.execute("select route, evidence, pool from applications where ext_id='20'").fetchone()

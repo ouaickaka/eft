@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { readStatus, runProblems } from "./runs.js";
 
 export function createServer(env) {
   const server = new McpServer({ name: "eft", version: "1.0.0" });
@@ -11,11 +12,14 @@ export function createServer(env) {
   server.registerTool(
     "summary",
     {
-      description: "Application counts, outcomes, reply counts and recent activity",
+      description: "Application counts, outcomes, reply counts and recent activity, and what is wrong with the runs",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async () => ({ content: [{ type: "text", text: JSON.stringify(await getSummary(), null, 2) }] }),
+    async () => {
+      const summary = { run_problems: runProblems(await readStatus(env)), ...(await getSummary()) };
+      return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }] };
+    },
   );
   server.registerTool(
     "applications",

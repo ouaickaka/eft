@@ -16,11 +16,11 @@ section{background:var(--card);border:1px solid var(--line);border-radius:12px;p
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--muted);font-weight:500}
 .badge{display:inline-block;padding:2px 7px;border-radius:99px;background:#222838;font-size:11px;color:var(--muted)}.badge.bad{color:var(--bad)}.badge.ok{color:var(--ok)}
 pre{white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto;margin:0;color:#cfd4e2;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
-.msg{color:var(--muted);font-size:12px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.msg{color:var(--muted);font-size:12px}.warn{border:1px solid var(--bad);color:var(--bad);border-radius:12px;padding:12px 16px;margin-bottom:12px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
 </style></head><body>
 <header><div><h1>eft</h1><small>private automation dashboard</small></div>
 <div class="actions"><button id="runDaily">Run daily</button><button id="runApply">Apply batch</button><button class="primary" id="runAll">Run all</button></div></header>
-<main><div id="msg" class="msg">Loading…</div><div class="grid" id="stats"></div>
+<main><div id="problems" class="warn" hidden></div><div id="msg" class="msg">Loading…</div><div class="grid" id="stats"></div>
 <div class="layout"><section><div class="row"><h2>Recent applications</h2><span class="badge" id="gen"></span></div><div style="overflow:auto"><table id="apps"><thead><tr><th>Date</th><th>Company</th><th>Role</th><th>Outcome</th></tr></thead><tbody></tbody></table></div></section>
 <section><h2>Recent replies</h2><div style="overflow:auto"><table id="replies"><thead><tr><th>Date</th><th>Type</th><th>Subject</th></tr></thead><tbody></tbody></table></div></section></div>
 <section><h2>Today</h2><pre id="today"></pre></section>
@@ -33,6 +33,8 @@ function stat(k,v){return '<div class="card"><div class="k">'+esc(k)+'</div><div
 function badge(x){const c=x==="failure"||x==="rejection"?"bad":x==="success"||x==="interview"||x==="offer"?"ok":"";return '<span class="badge '+c+'">'+esc(x)+'</span>'}
 async function load(){try{const r=await fetch('/api/overview');if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();const s=d.summary||{};
 $('stats').innerHTML=[stat('Applications',s.applications_total??0),stat('Today',s.applications_today??0),stat('Shortlist',s.shortlist_total??0),stat('Replies',Object.values(s.replies||{}).reduce((a,b)=>a+b,0)),stat('Rejections',(s.replies||{}).rejection||0),stat('Open',(s.outcomes||{}).open||0),stat('Last run',s.last_run?(s.last_run.ok?'ok':'failed'):'—')].join('');
+const warnings=[...(d.run_problems||[]),...(s.check_sends||[]).map(c=>(c.state==='sent'?'Sent but missing from the database: ':'May or may not have been sent, check by hand: ')+(c.company?c.company+', '+c.title:c.job)+(c.at?' ('+c.at.slice(0,10)+')':''))];
+$('problems').hidden=!warnings.length;$('problems').innerHTML=warnings.map(w=>'<div>'+esc(w)+'</div>').join('');
 $('gen').textContent=s.generated_at?new Date(s.generated_at).toLocaleString():'';
 $('apps').querySelector('tbody').innerHTML=(s.recent_applications||[]).map(a=>'<tr><td>'+esc(a.applied_on)+'</td><td>'+esc(a.company)+'</td><td>'+esc(a.title)+'</td><td>'+badge(a.outcome)+'</td></tr>').join('')||'<tr><td colspan="4">No applications</td></tr>';
 $('replies').querySelector('tbody').innerHTML=(s.recent_replies||[]).map(v=>'<tr><td>'+esc(v.received)+'</td><td>'+badge(v.kind)+'</td><td>'+esc(v.subject)+'</td></tr>').join('')||'<tr><td colspan="3">No replies</td></tr>';

@@ -3,8 +3,18 @@ import { createMcpHandler } from "agents/mcp/server";
 import { verifyAccess } from "./auth.js";
 import { createServer } from "./mcp.js";
 import { dashboard } from "./dashboard.js";
+import { Runs, readStatus, runProblems } from "./runs.js";
 
 export class EftContainer extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.runs = new Runs(ctx, env);
+  }
+
+  alarm() {
+    return this.runs.alarm();
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method !== "POST" || url.pathname !== "/run") {
@@ -20,19 +30,13 @@ export class EftContainer extends DurableObject {
     for (const [key, value] of Object.entries(this.env)) {
       if (typeof value === "string" && !key.startsWith("EFT_UI_")) env[key] = value;
     }
-    container.start({
+    await this.runs.start(mode, {
       image: container.images.base,
       enableInternet: true,
       instance: { vcpu: 1, memoryMib: 2048, diskMb: 4096 },
       entrypoint: ["/bin/sh", "/app/cloudflare/run.sh"],
       env,
     });
-    this.ctx.waitUntil(
-      container.monitor().then(
-        () => console.log("eft container finished"),
-        (error) => console.error("eft container failed", error),
-      ),
-    );
     return Response.json({ status: "started", mode });
   }
 }
@@ -59,7 +63,7 @@ export default {
       for (const key of ["today.md", "replies.md", "feedback_requests.md", "learning.md"]) {
         reports[key.replace(".md", "")] = await read(key);
       }
-      return Response.json({ summary, reports });
+      return Response.json({ summary, reports, run_problems: runProblems(await readStatus(env)) });
     }
     if (url.pathname === "/api/run" && request.method === "POST") {
       const mode = ["daily", "apply", "all", "actions"].includes(url.searchParams.get("mode")) ? url.searchParams.get("mode") : "all";

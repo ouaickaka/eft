@@ -7,7 +7,7 @@ engines/application_engine.py, model calls in decision_access. Nothing here writ
 per-job files and the bronze record.
 
 The gates, in the order they run before a submit click (engines/application_engine.refusal): the kill switch (data/STOP),
-no earlier application for the job, no unfinished submit, the daily cap (config [apply] daily_total) and the LinkedIn cap
+no earlier application for the job or the same role, no unfinished submit, the daily cap (config [apply] daily_total) and the LinkedIn cap
 (linkedin_daily). The answers are checked again against the reviewed fingerprint when the caller passes one (the MCP tool
 does), so what the user approved is what is sent.
 """
@@ -160,11 +160,45 @@ def _answer(job: StoredJob, questions: list[FormQuestion], decisions: Any, cv: P
     return ordered, left
 
 
+def _unrecorded(db: job_store.JobStore) -> list[dict[str, Any]]:
+    """Send records with no application in the warehouse: its run died before the warehouse was stored, or nobody knows
+    whether the application went out. Either way it counts as sent."""
+    return [record for record in application_access.send_records() if not db.job_is_applied(record["key"])]
+
+
+def _recover_sends(db: job_store.JobStore) -> None:
+    """Put the applications known to be sent back into a warehouse that lost them."""
+    for record in _unrecorded(db):
+        job = db.find_job(record["key"])
+        if record["state"] != "sent" or job is None:
+            continue
+        db.record_submission(
+            job.key,
+            applied_on=record["at"][:10],
+            route=record["route"],
+            evidence="",
+            arm=selection_engine.arm_of(job),
+            pool=DIRECT_POOL,
+        )
+
+
+def _applied_on(db: job_store.JobStore, day: str) -> list[StoredJob]:
+    """What the daily caps count: the day's applications, and that day's sends the warehouse does not have."""
+    others = [
+        StoredJob(*record["key"], title=record["title"], company=record["company"], apply_type=record["apply_type"])
+        for record in _unrecorded(db)
+        if record["at"][:10] == day
+    ]
+    return [*db.applications_applied_on(day), *others]
+
+
 def _refusal(ctx: _Context, job: StoredJob, applied_today: list[StoredJob]) -> str | None:
     return application_engine.refusal(
         job,
         applied_today=applied_today,
-        already_applied=ctx.db.job_is_applied(job.key) or is_applied(job.status),
+        already_applied=ctx.db.job_is_applied(job.key)
+        or is_applied(job.status)
+        or _already_applied_role(job, [(r["company"], r["title"]) for r in _unrecorded(ctx.db) if r["key"] != job.key]),
         in_progress=application_access.submission_in_progress(job.key),
         stopped=application_access.kill_switch_engaged(),
         daily_total=selection_engine.DAILY_TOTAL,
@@ -186,9 +220,17 @@ def _close(adapter: Any) -> None:
 
 
 def _submit(adapter: Any, run: ApplicationRun, job: StoredJob, ctx: _Context, applied_today: list[StoredJob]) -> None:
-    """The one place a submit click happens. The marker is written first and removed only once the result is recorded."""
+    """The one place a submit click happens. The send record is stored first, and marked sent once the result is known."""
     key = job.key
-    application_access.write_submitting(key, {"at": ctx.clock().isoformat(timespec="seconds"), "route": adapter.name})
+    record = {
+        "job": f"{key[0]}:{key[1]}",
+        "company": job.company,
+        "title": job.title,
+        "apply_type": job.apply_type,
+        "at": ctx.clock().isoformat(timespec="seconds"),
+        "route": adapter.name,
+    }
+    application_access.write_submitting(key, record)
     evidence = json.loads(json.dumps(dict(adapter.submit()), default=str))  # plain data, so the record can always be written
     path = application_access.write_evidence(key, evidence)
     run.evidence = {**evidence, "file": str(path)}
@@ -218,7 +260,7 @@ def _submit(adapter: Any, run: ApplicationRun, job: StoredJob, ctx: _Context, ap
         arm=selection_engine.arm_of(job),
         pool=DIRECT_POOL,
     )
-    application_access.clear_submitting(key)
+    application_access.mark_sent(key, record)
     applied_today.append(job)
     run.status = "submitted"
 
@@ -343,8 +385,9 @@ def submit(
     a job whose answers now differ is not sent. Waits a random 30 to 120 seconds before each submission after the first."""
     db = _store(store)
     ctx = _Context(db, _models(decisions), clock, clock().date().isoformat())
+    _recover_sends(db)
     jobs = _targets(db, job_keys, ctx.today, route)
-    applied_today = db.applications_applied_on(ctx.today)
+    applied_today = _applied_on(db, ctx.today)
     submitted = [0]
 
     def pace() -> None:
@@ -436,10 +479,12 @@ def auto_candidates(db: job_store.JobStore) -> list[StoredJob]:
     """Shortlisted jobs a working route can apply to, not applied yet, in a suitable place, best score first. A job whose
     last run needs a person (apply by hand, a CAPTCHA, or the same unanswered questions) is left out."""
     seen: set[tuple[str, str]] = set()
-    applied_roles = db.applied_company_titles()
+    applied_roles = [*db.applied_company_titles(), *((r["company"], r["title"]) for r in _unrecorded(db))]
     jobs = []
     for job in [*db.screened_shortlist(), *db.shortlist()]:
         if job.key in seen or db.job_is_applied(job.key) or _route_name(job) in (None, "manual"):
+            continue
+        if application_access.submission_in_progress(job.key):
             continue
         seen.add(job.key)
         if not _suits_location(job) or _already_applied_role(job, applied_roles):
@@ -466,7 +511,8 @@ def auto(
     when every required answer is in (the same gates as submit); the rest are recorded and skipped."""
     db = _store(store)
     ctx = _Context(db, _models(decisions), clock, clock().date().isoformat())
-    applied_today = db.applications_applied_on(ctx.today)
+    _recover_sends(db)
+    applied_today = _applied_on(db, ctx.today)
     runs: list[ApplicationRun] = []
     sent = [0]
     tried_by_route: dict[str, int] = {}
@@ -605,7 +651,7 @@ def check_submit_allowed(key: tuple[str, str], *, store: job_store.JobStore | No
     if job is None:
         raise EftError(f"no job with id {key[0]}:{key[1]}; use jobs_search to find valid ids")
     ctx = _Context(db, _models(None), clock, clock().date().isoformat())
-    reason = _refusal(ctx, job, db.applications_applied_on(ctx.today))
+    reason = _refusal(ctx, job, _applied_on(db, ctx.today))
     if reason:
         raise EftError(reason)
 

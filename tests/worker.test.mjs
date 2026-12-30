@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "../cloudflare/mcp.js";
 import { verifyAccess } from "../cloudflare/auth.js";
+import { readFileSync } from "node:fs";
+import { MAX_RUN_MS, Runs, SCHEDULE, STATUS_KEY, runProblems } from "../cloudflare/runs.js";
 
 function mockEnv() {
   const store = new Map();
@@ -92,4 +94,107 @@ test("verifyAccess refuses a valid token when the team domain or audience is not
   assert.equal(await verifyAccess(request, full), true);
   assert.equal(await verifyAccess(request, { ACCESS_AUD: "aud" }), false);
   assert.equal(await verifyAccess(request, { ACCESS_TEAM_DOMAIN: full.ACCESS_TEAM_DOMAIN }), false);
+});
+
+function fakeContainer(env) {
+  const storage = new Map();
+  const container = {
+    running: false, timeouts: [], destroyed: false,
+    start() { this.running = true; },
+    async setInactivityTimeout(ms) { this.timeouts.push(ms); },
+    monitor() { return new Promise((resolve, reject) => { this.exit = (code) => { this.running = false; code ? reject(Object.assign(new Error("exit"), { exitCode: code })) : resolve(); }; }); },
+    async destroy() { this.destroyed = true; this.running = false; },
+  };
+  const ctx = {
+    container, alarm: null, pending: null,
+    waitUntil(promise) { this.pending = promise; },
+    blockConcurrencyWhile(work) { return work(); },
+    storage: {
+      async get(key) { return storage.get(key); },
+      async put(key, value) { storage.set(key, value); },
+      async delete(key) { return storage.delete(key); },
+      async setAlarm(at) { ctx.alarm = at; },
+    },
+  };
+  const status = () => JSON.parse(env.saved.get(STATUS_KEY));
+  return { ctx, container, status };
+}
+
+function runsFixture() {
+  const { env, store } = mockEnv();
+  env.saved = store;
+  return { env, ...fakeContainer(env) };
+}
+
+test("a run is kept alive by alarms until it ends, and its end is recorded", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { env, ctx, container, status } = runsFixture();
+  const runs = new Runs(ctx, env);
+  await runs.start("all", {});
+  assert.equal(status().all.state, "running");
+  assert.ok(container.timeouts[0] > 15 * 60 * 1000);
+  for (let i = 0; i < 3; i++) {
+    ctx.alarm = null;
+    await runs.alarm();
+    assert.ok(ctx.alarm - Date.now() < 70 * 1000, "the next event comes before the object counts as idle");
+  }
+  container.exit(0);
+  await ctx.pending;
+  assert.equal(status().all.state, "ok");
+  ctx.alarm = null;
+  await runs.alarm();
+  assert.equal(ctx.alarm, null);
+});
+
+test("a run that failed or vanished is recorded as such", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { env, ctx, container, status } = runsFixture();
+  await new Runs(ctx, env).start("all", {});
+  container.exit(3);
+  await ctx.pending;
+  assert.match(status().all.reason, /could not restore/);
+
+  await new Runs(ctx, env).start("all", {});
+  container.exit(4);
+  await ctx.pending;
+  assert.match(status().all.reason, /could not store/);
+
+  await new Runs(ctx, env).start("all", {});
+  container.running = false; // the object restarted and the container is gone
+  await new Runs(ctx, env).alarm();
+  assert.equal(status().all.state, "died");
+});
+
+test("a restarted object keeps a running container, and a hung one is stopped", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { env, ctx, container, status } = runsFixture();
+  await new Runs(ctx, env).start("all", {});
+  const restarted = new Runs(ctx, env);
+  assert.equal(container.timeouts.length, 2);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + MAX_RUN_MS + 1000);
+  await restarted.alarm();
+  assert.equal(container.destroyed, true);
+  assert.equal(status().all.state, "failed");
+});
+
+test("runs that failed, never reported or never started are said out loud", () => {
+  const now = new Date("2026-12-30T16:00:00Z");
+  const run = (started_at, state, reason) => ({ started_at, state, reason });
+  assert.deepEqual(runProblems({ all: run("2026-12-30T14:30:05Z", "ok") }, now), []);
+  assert.match(runProblems({ all: run("2026-12-30T09:00:05Z", "ok") }, now)[0], /due 2026-12-30 14:30/);
+  assert.match(runProblems({ all: run("2026-12-30T14:30:05Z", "died", "stopped without a result") }, now)[0], /stopped without/);
+  assert.match(runProblems({ all: run("2026-12-30T09:00:05Z", "running") }, now)[0], /never reported back/);
+  assert.match(runProblems({}, now)[0], /No full run/);
+  const earlyNextDay = new Date("2026-12-31T08:00:00Z");
+  assert.deepEqual(runProblems({ all: run("2026-12-30T14:30:05Z", "ok") }, earlyNextDay), []);
+});
+
+test("the expected times are the crons in wrangler.jsonc", () => {
+  const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+  const times = config.triggers.crons.map((cron) => {
+    const [minute, hour] = cron.split(" ");
+    return hour.padStart(2, "0") + ":" + minute.padStart(2, "0");
+  });
+  assert.deepEqual(SCHEDULE, times);
 });
