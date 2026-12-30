@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "eft",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "r2_buckets": [{ "binding": "STATE", "bucket_name": "eft-state" }],
+  "triggers": {
+    "crons": ["0 9 * * *", "30 14 * * *"]
+  },
+  "containers": [
+    {
+      "class_name": "EftContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": { "dockerfile": "./Dockerfile" }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "EFT_CONTAINER", "class_name": "EftContainer" }
+    ]
+  },
+  "exports": {
+    "EftContainer": { "type": "durable-object", "storage": "sqlite" }
+  }
+}

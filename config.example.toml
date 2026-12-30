@@ -1,0 +1,150 @@
+# eft configuration. Every value here is invented: copy to config.toml and use your own.
+# Secrets are NOT stored here: they live in ~/.config/eft/ (see README.md).
+
+# Companies to watch on their own Greenhouse / Lever / Ashby boards.
+# Slugs that do not exist are skipped; working ones are cached in data/ats_slugs.json.
+[companies]
+slugs = [
+    "airbnb", "asana", "brex", "canva", "discord", "dropbox", "duolingo", "figma", "notion", "stripe",
+]
+
+[search]
+# Enabled job sources (adapter names in src/eft/resource_access/postings/).
+sources = ["adzuna", "reed", "jooble", "ats", "linkedin", "hn", "yc"]
+keywords = [
+    "AI Engineer", "Lead AI Engineer", "Solutions Engineer", "Backend Engineer", "Python Developer", "Automation Engineer", "Agentic Engineer",
+]
+# A job passes location if it is remote in the UK, or within commuting range of where you live.
+ok_locations = ["remote", "leeds", "bradford", "wakefield", "west yorkshire", "york", "harrogate", "sheffield"]
+allow_uk_hybrid = true # happy to travel within reason; not relocating
+min_salary_gbp = 40000
+max_age_days = 14
+exclude_title_words = ["junior", "graduate", "intern", "apprentice", "unpaid", "volunteer"]
+
+# Where you work from. town is typed into searches and application forms.
+[location]
+town = "Leeds"
+region = "West Yorkshire"
+score_bonus = ["leeds", "bradford", "wakefield", "west yorkshire"]  # adverts naming these score higher
+linkedin_areas = ["West Yorkshire, England, United Kingdom"]  # LinkedIn searches, besides UK remote
+
+# The screening questions that describe you. Sent to the decision model with each advert.
+[screening]
+location_question = "Can the candidate do this job from Leeds (West Yorkshire, UK) without relocating, given they can travel for hybrid work?"
+location_true = "Fully remote in the UK, hybrid with occasional travel, or based within commuting distance of Leeds"
+location_false = "Requires relocation, full-time on-site presence far from Leeds, or is outside the UK"
+fit = [  # worst to best
+    "Poor fit: core requirements they lack",
+    "Partial fit: some overlap but notable gaps",
+    "Good fit: most requirements match their experience",
+    "Strong fit: closely matches their experience of building software with language models",
+]
+
+# Tailoring the CV: only the headline and the skills order ever change.
+[cv]
+headline = "Software Engineer | Python and Web Services"  # the line in your base CV that tailoring replaces
+droppable_line = "Other tools"  # skills line dropped first to fit two pages
+known_gaps = ["kubernetes", "azure", "java", "c#", ".net", "rust", "phd", "security clearance", "model training"]
+
+# First key found in the job title wins.
+[cv.headlines]
+"forward deployed" = "Forward Deployed Engineer | Python and Web Services"
+"solutions" = "Solutions Engineer | Python and Web Services"
+"lead" = "Lead Software Engineer | Python and Web Services"
+"engineer" = "Senior Software Engineer | Python and Web Services"
+
+# Terms that are true for you, with the words adverts use for them.
+[cv.terms]
+"Python" = ["python"]
+"TypeScript" = ["typescript", "ts"]
+"PostgreSQL" = ["postgres", "postgresql"]
+"Terraform" = ["terraform", "infrastructure as code", "iac"]
+"Docker" = ["docker", "containers"]
+"AWS" = ["aws", "amazon web services", "lambda", "s3"]
+"REST APIs" = ["rest", "api", "apis"]
+"Large language models (LLMs)" = ["llm", "llms", "large language model", "large language models"]
+"AI agents" = ["agent", "agents", "ai agents", "agentic"]
+
+# Storage. Bronze is the raw, append-only layer; `eft prune` deletes payloads older than this many days.
+[storage]
+bronze_retention_days = 90
+
+# The apply step (resource_access/application_access.py). Caps are per calendar day and count every submission, manual ones too.
+# delay_seconds: a random pause between two submissions, so the pace looks human.
+[apply]
+daily_total = 40
+linkedin_daily = 12
+delay_seconds = [30, 120]
+# Cost control: cap attempts per route in one auto run (heavy browser routes first).
+max_tries_per_route = { greenhouse = 6, ashby = 6, lever = 8, workable = 12 }
+
+# Browser backend for application forms. auto: Blood Browser + Bloodwright for simple fresh sessions, Chromium for
+# persistent sign-ins and heavy routes; chromium: always Playwright Chromium.
+[browser]
+backend = "auto"
+blood_routes = ["workable", "lever"]
+blood_page_memory_mb = 1536
+blood_port = 9222
+blood_cdp_url = ""  # e.g. an external blood-browser serve --cdp endpoint in a cloud container
+fallback_chromium = true
+block_heavy_assets = true  # block images, media, fonts and analytics while filling forms
+
+# Personal details and the truthful answer bank. Used by the apply step; kept here as the single source of truth.
+[profile]
+name = "Alex Example"
+email = "alex@example.com"
+phone = "07700 900123"
+location = "Leeds, UK"
+linkedin = "linkedin.com/in/alexexample"
+current_company = "Example Tech Ltd"
+university = "Example University"
+languages = "English"
+cv_pdf = "data/cv.pdf"
+cv_markdown = "data/base_cv.md"
+manual_application_log = "data/job_applications.md"
+
+[answers]
+right_to_work_uk = "Yes"
+needs_sponsorship = "No"
+notice_period = "1 month"
+willing_to_travel = "Yes"
+willing_to_relocate = "No"
+salary_expectation_gbp = 60000  # target, and fallback for numeric forms with no advertised salary
+salary_expectation_adapt_to_band = true
+salary_expectation_max_band_width_gbp = 30000  # wider advertised bands need manual review
+driving_licence = "Yes"  # holds a full driving licence and can drive
+ai_notetaker_consent = "Yes"  # interviews may be recorded or transcribed by an AI notetaker
+onsite_ok = "Yes"  # comfortable with hybrid office work
+production_deployment = "Yes"  # has taken software into live production and supported it after launch
+
+[answers.years]
+ai_llm_agentic = 3
+python = 7
+typescript_javascript_react = 4
+claude_code = 2
+leadership_management = 3
+aws_docker_terraform_sql = 5
+not_used = 0  # anything you have not used: never claimed
+
+[evidence]
+profile = """Alex Example. Software engineer at Example Tech Ltd, Leeds.
+Builds web services, booking tools and language-model features in Python.
+Can work in the UK. Available a month after an offer, hybrid preferred."""
+evidence = """Built: a parcel tracking service, a booking system for a sports centre, and a help-desk assistant using a language model. Uses Python, PostgreSQL, Docker, Terraform and AWS."""
+
+[mailbox]
+host = "imap.mail.me.com"
+port = 993
+user = "alex@example.com"
+
+[ai]
+# auto uses OpenCode Go when ~/.config/eft/opencode or EFT_SECRET_OPENCODE is set, otherwise OpenRouter.
+provider = "auto"  # auto | opencode-go | openrouter
+opencode_decision_model = "jev-1.14"
+opencode_writer_model = "deepseek-v4.1-flash"
+opencode_extraction_model = "deepseek-v4.1-flash"
+
+[mail]
+send_feedback = false  # set true to auto-send feedback requests to rejections with a human email address
+smtp_host = "smtp.mail.me.com"
+smtp_port = 587
