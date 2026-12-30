@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from eft.contracts import Assessment, Posting, StoredJob, is_applied
-from eft.utilities import config
+from eft.utilities import config, places
 
 UK_MARKERS = (
     "uk", "united kingdom", "england", "scotland", "wales", "london", "manchester", "birmingham", "leeds", "bristol",
@@ -63,9 +63,9 @@ def assess(posting: Posting) -> Assessment:
 
     remote = "remote" in location
     hybrid = "hybrid" in location
-    local = any(x in location for x in search["ok_locations"])
-    uk = any(x in location for x in UK_MARKERS)
-    if posting.source in BOARD_SOURCES and not (uk or (remote and any(x in location for x in ("emea", "europe", "uk")))):
+    local = places.names(posting.location, search["ok_locations"])
+    uk = places.names(posting.location, UK_MARKERS)
+    if posting.source in BOARD_SOURCES and not (uk or (remote and places.names(posting.location, ("emea", "europe", "uk")))):
         return Assessment(None, "not UK")
 
     # Happy to travel within reason, not relocating: remote, local, or UK hybrid only.

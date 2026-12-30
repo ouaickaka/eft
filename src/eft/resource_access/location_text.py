@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from eft.utilities import config
+from eft.utilities import config, places
 
 UK_PLACES = (
     "uk", "gb", "u.k.", "united kingdom", "great britain", "britain", "england", "scotland", "wales", "northern ireland",
@@ -39,7 +39,7 @@ CLOSED_RE = _words(CLOSED_REGIONS)
 
 
 def is_uk(text: str) -> bool:
-    return UK_RE.search(text or "") is not None
+    return UK_RE.search(places.without_abroad(text)) is not None
 
 
 def remote_closed_to_uk(text: str, context: str = "") -> bool:
@@ -47,7 +47,7 @@ def remote_closed_to_uk(text: str, context: str = "") -> bool:
 
     `text` is the remote phrase itself; `context` is the rest of the header, searched for explicit "US only" wording.
     """
-    if UK_RE.search(text) or OPEN_RE.search(text):
+    if is_uk(text) or OPEN_RE.search(text):
         return False
     if CLOSED_RE.search(text):
         return True

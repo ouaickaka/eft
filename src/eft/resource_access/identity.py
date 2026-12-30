@@ -15,7 +15,7 @@ import hashlib
 import re
 from typing import Any
 
-from eft.utilities import config
+from eft.utilities import config, places
 
 FUZZY_TITLE_RATIO = 0.9
 LEGAL_WORDS = frozenset({"ltd", "limited", "plc", "llc", "inc", "incorporated", "group", "uk", "the", "co", "company", "holdings"})
@@ -45,7 +45,7 @@ def norm_company(company: str) -> str:
 def location_bucket(location: str | None) -> str:
     """'uk' for anything in the UK or remote (every source is a UK search), otherwise 'other:<place>'."""
     text = (location or "").lower()
-    if not text.strip() or any(hint in text for hint in UK_HINTS):
+    if not text.strip() or places.names(location, UK_HINTS):
         return "uk"
     return "other:" + _words(text)[:60]
 

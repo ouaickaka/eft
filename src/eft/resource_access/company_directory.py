@@ -31,7 +31,6 @@ SECTION = re.compile(r"^## (0 - 9|[A-Z] - .{1,3})\s*$")
 ENTRY = re.compile(r"^- \[(?P<name>.+?)\]\((?P<url>https?://[^\s)]+(?:\([^\s)]*\))?)\)\s*\|(?P<rest>.*)$")
 MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 TAG = re.compile(r"<[^>]*>")
-US_STATE = re.compile(r",\s*(?!UK\b|GB\b)[A-Z]{2}\b")  # "Cambridge, MA" is not Cambridge
 log = logging.getLogger(__name__)
 
 
@@ -44,10 +43,9 @@ def _where(places: str) -> tuple[bool, bool]:
     """(names a UK place, remote and open to the UK)."""
     uk = remote = False
     for segment in re.split(r"[/;&]|\bor\b", places):
-        text = re.sub(r"\bnew york\b", "", segment, flags=re.I)  # not York
-        if "remote" in text.lower():
-            remote = remote or not remote_closed_to_uk(text)
-        if is_uk(text) and not US_STATE.search(text):
+        if "remote" in segment.lower():
+            remote = remote or not remote_closed_to_uk(segment)
+        if is_uk(segment):
             uk = True
     return uk, remote
 

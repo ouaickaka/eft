@@ -15,7 +15,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "eft"
 ALLOWED = {
     "clients": {"managers", "utilities", "contracts"},
     "managers": {"engines", "resource_access", "utilities", "contracts"},
-    "engines": {"contracts", "utilities"},  # utilities: config only (checked below)
+    "engines": {"contracts", "utilities"},  # utilities: config and places (pure)
     "resource_access": {"utilities", "contracts"},
     "utilities": {"contracts"},
     "contracts": set(),

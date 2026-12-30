@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 from eft.contracts import Posting
 from eft.resource_access import raw_store
 from eft.resource_access.ats_links import first_routable, urls_in
-from eft.resource_access.location_text import is_uk, remote_closed_to_uk
+from eft.resource_access.location_text import UK_RE, is_uk, remote_closed_to_uk
 from eft.utilities import config
 from eft.utilities.http import POLITE_USER_AGENT, Gateway
 
@@ -179,7 +179,7 @@ def _title(segments: list[str]) -> str:
         if segment and not SALARY.search(segment) and not NOT_A_ROLE.search(segment) and ROLE_WORD.search(segment):
             return segment[:120]
     for segment in segments:
-        if segment and not is_uk(segment) and not SALARY.search(segment) and not NOT_A_ROLE.search(segment):
+        if segment and not UK_RE.search(segment) and not SALARY.search(segment) and not NOT_A_ROLE.search(segment):
             return segment[:120]
     return ""
 

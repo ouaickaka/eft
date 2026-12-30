@@ -15,7 +15,7 @@ Engines         engines/filtering · screening · matching · company · selecti
 ResourceAccess  resource_access/postings_access (+ postings/*) · advert · apply_links · decision · mailbox · attachment
                 · document · report · problem · raw_store (bronze) · identity + job_store (silver, gold) · application (route registry, per-job files; browser routes in applications/)
    │
-Utilities       utilities/config · http (incl. the network policy) · logging    (usable by every layer)
+Utilities       utilities/config · places · http (incl. the network policy) · logging    (usable by every layer)
 Contracts       contracts.py                              (plain dataclasses between layers)
 Resources       APIs, job boards, OpenRouter, iCloud IMAP, sqlite file, filesystem
 ```
@@ -30,6 +30,7 @@ managers may read bronze but never write it, and that only `resource_access/appl
 | What changes, and why | Encapsulated by | Change touches |
 |---|---|---|
 | Job sources and their APIs (Adzuna, Reed, Jooble, Greenhouse/Lever/Ashby, HN "Who is hiring?", YC jobs) | `resource_access/postings/*.py`, `postings_access.fetch_postings` | one adapter file and `config.toml` (its `parse_recorded` must replay what its `fetch` records) |
+| Telling a UK place from a namesake abroad ("New York", "London, Ontario") | `utilities/places.py`, used by the filter, the sources and job identity | one file |
 | Which apply URLs the apply step can route (ATS hosts); reading UK places and closed remote offers from free text | `resource_access/ats_links.py`, `resource_access/location_text.py` | those files |
 | The community list of companies that interview with real work: its format, the copy kept, the boards found | `resource_access/company_directory.py`, `postings/whiteboards.py` | those two files |
 | Which job is at a listed company (a wrong match is worse than none), and what that is worth in ranking | `engines/company_engine.py` (`Matcher`, `rank_points`) | one file |
