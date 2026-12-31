@@ -17,6 +17,8 @@ export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
 export RCLONE_CONFIG_R2_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 # eft copies each send record here as it happens (resource_access/application_access.py).
 export EFT_STATE_REMOTE="r2:${R2_BUCKET}/data"
+# A config that cannot be read stops here: going on would drop the owner's queued actions without doing them.
+python -c 'import eft.utilities.config' || { echo "eft: could not read the config: nothing run" >&2; exit 5; }
 mkdir -p data
 COMMON="--fast-list --exclude browser/** --exclude backups/** --exclude *.log --exclude jobs.db --exclude warehouse.db.bak* --exclude STOP --exclude answer_overrides.json --exclude commands/** --exclude action_results.json"
 
@@ -54,7 +56,8 @@ if [ -n "${EFT_PROFILE_KEY:-}" ]; then
   fi
 fi
 
-if [ -n "${EFT_CONFIG_TOML:-}" ]; then
+# Config in parts (EFT_CONFIG_TOML_GZ_1, ...) is read from the environment, and an older config is not written beside it.
+if [ -n "${EFT_CONFIG_TOML:-}" ] && ! env | grep -q '^EFT_CONFIG_TOML_GZ_[1-9]'; then
   printf '%s' "$EFT_CONFIG_TOML" > config.toml
 fi
 

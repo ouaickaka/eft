@@ -15,6 +15,7 @@ const LATE_MS = 10 * 60 * 1000;
 const EXIT_REASONS = {
   3: "could not restore its state: it applied to nothing, and the figures here are from before it",
   4: "could not store its state: the figures here may be old, and applications may be missing from them",
+  5: "could not read its config: it did nothing, and the figures here are from before it",
 };
 
 export async function readStatus(env) {

@@ -3,7 +3,9 @@
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ouaickaka/eft)
 
 One-click deploy uses Cloudflare Workers Builds + a Container. Before deploying, create a private R2 bucket and add Worker secrets:
-`EFT_CONFIG_TOML` or `EFT_CONFIG_TOML_GZ` (gzip+base64 for configs over 5 KB), `EFT_SECRET_OPENROUTER` or `EFT_SECRET_OPENCODE`, `EFT_SECRET_ICLOUD`, optional job-board keys,
+your config as `EFT_CONFIG_TOML`, `EFT_CONFIG_TOML_GZ` (gzip+base64) or, when that is over Cloudflare's 5.1 kB per secret,
+the numbered parts `EFT_CONFIG_TOML_GZ_1`, `_2`, ... that `scripts/cloudflare-bootstrap.sh` makes (they win over the other two), `EFT_SECRET_OPENROUTER` or `EFT_SECRET_OPENCODE`,
+`EFT_SECRET_ICLOUD`, optional job-board keys,
 `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` (your Cloudflare Access app; without both every request is refused),
 `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, and `EFT_PROFILE_KEY` (encrypts the browser profile in R2).
 The Worker runs `eft daily` and a capped `eft apply --auto` on its cron schedule; it is not publicly routed.
@@ -16,7 +18,8 @@ those: if the employer has it, set `"state": "sent"` in that file in R2; if not,
 To serve it on your own domain, copy `wrangler.jsonc` to the ignored `wrangler.local.jsonc` and add
 `"routes": [{ "pattern": "eft.example.com", "custom_domain": true }]`. `npm run deploy` then uses that file.
 
-Run `scripts/cloudflare-bootstrap.sh` to upload local config/secrets and check the remaining Cloudflare setup.
+Run `scripts/cloudflare-bootstrap.sh` to upload local config/secrets and check the remaining Cloudflare setup. Add
+`--config-only` to upload `config.toml` and nothing else, or `--dry-run` to see the part sizes without uploading.
 
 Private dashboard: `https://<your-host>` (Cloudflare Access email-PIN). Remote MCP: `https://<your-host>/mcp` (Managed OAuth).
 

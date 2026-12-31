@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -36,6 +37,35 @@ def _path_from(value: str, default: str) -> Path:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
+def _config_from_parts() -> tuple[str, str] | None:
+    """A config too big for one Cloudflare secret, as (names, TOML) from EFT_CONFIG_TOML_GZ_1, _2, ...
+
+    Each part is "<count>:<digest>:<chunk>", as scripts/cloudflare-bootstrap.sh makes it. Any part present means the parts
+    are the config: a set that does not add up stops the run rather than falling back to older settings.
+    """
+    parts = {
+        int(found[1]): os.environ[found[0]].split(":", 2)
+        for name in os.environ
+        if (found := re.fullmatch(r"EFT_CONFIG_TOML_GZ_([1-9]\d*)", name))
+    }
+    if not parts:
+        return None
+    numbers = sorted(parts)
+    joined = "".join(parts[number][-1] for number in numbers)
+    header = [str(len(numbers)), hashlib.sha256(joined.encode()).hexdigest()[:16]]
+    if numbers != list(range(1, len(numbers) + 1)) or any(part[:-1] != header for part in parts.values()):
+        raise EftError(
+            f"the EFT_CONFIG_TOML_GZ_<n> secrets are incomplete, cut off or left over from another upload (found parts "
+            f"{', '.join(map(str, numbers))}): run scripts/cloudflare-bootstrap.sh --config-only"
+        )
+    try:
+        text = gzip.decompress(base64.b64decode(joined)).decode()
+        tomllib.loads(text)
+    except Exception:
+        raise EftError("the EFT_CONFIG_TOML_GZ_<n> secrets do not hold a valid config.toml") from None
+    return f"EFT_CONFIG_TOML_GZ_1..{len(numbers)}", text
+
+
 CONFIG_FILE = _config_file()
 DATA_DIR = REPO_ROOT / "data"
 CVS_DIR = DATA_DIR / "cvs"
@@ -48,10 +78,15 @@ MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
 with CONFIG_FILE.open("rb") as _fh:
     _RAW = tomllib.load(_fh)
-if os.environ.get("EFT_CONFIG_TOML"):
-    _RAW = tomllib.loads(os.environ["EFT_CONFIG_TOML"])
-if os.environ.get("EFT_CONFIG_TOML_GZ"):
-    _RAW = tomllib.loads(gzip.decompress(base64.b64decode(os.environ["EFT_CONFIG_TOML_GZ"])).decode())
+CONFIG_SOURCE = str(CONFIG_FILE)  # where the settings in use came from, for `eft doctor`
+if _parts := _config_from_parts():
+    CONFIG_SOURCE, _RAW = _parts[0], tomllib.loads(_parts[1])
+else:
+    if os.environ.get("EFT_CONFIG_TOML"):
+        CONFIG_SOURCE, _RAW = "EFT_CONFIG_TOML", tomllib.loads(os.environ["EFT_CONFIG_TOML"])
+    if os.environ.get("EFT_CONFIG_TOML_GZ"):
+        _RAW = tomllib.loads(gzip.decompress(base64.b64decode(os.environ["EFT_CONFIG_TOML_GZ"])).decode())
+        CONFIG_SOURCE = "EFT_CONFIG_TOML_GZ"
 
 # Optional live overrides written by the private MCP/dashboard (data/answer_overrides.json).
 try:

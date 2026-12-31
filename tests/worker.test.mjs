@@ -160,6 +160,11 @@ test("a run that failed or vanished is recorded as such", async (t) => {
   assert.match(status().all.reason, /could not store/);
 
   await new Runs(ctx, env).start("all", {});
+  container.exit(5);
+  await ctx.pending;
+  assert.match(status().all.reason, /could not read its config/);
+
+  await new Runs(ctx, env).start("all", {});
   container.running = false; // the object restarted and the container is gone
   await new Runs(ctx, env).alarm();
   assert.equal(status().all.state, "died");

@@ -3,6 +3,9 @@ what had reached R2, and check that nothing is lost or sent twice. cloudflare/ru
 
 from __future__ import annotations
 
+import base64
+import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -262,6 +265,26 @@ def test_a_state_that_cannot_be_stored_at_the_end_is_its_own_exit_code(tmp_path,
 
 def test_without_the_r2_secrets_nothing_runs(tmp_path, stored):
     assert run_sh(tmp_path, stored, secrets=False) == (3, [])
+
+
+def test_a_config_that_cannot_be_read_runs_nothing_and_keeps_the_queued_actions(tmp_path, stored, monkeypatch):
+    monkeypatch.setenv("EFT_CONFIG_TOML_GZ_2", "2:0:half")  # the first part is missing
+    before = bucket(stored)
+
+    assert run_sh(tmp_path, stored) == (5, [])
+    assert bucket(stored) == before
+
+
+@pytest.mark.parametrize("parts", [False, True])
+def test_an_older_config_is_written_to_disk_only_when_there_are_no_parts(tmp_path, stored, monkeypatch, parts):
+    older = (ROOT / "config.example.toml").read_text()
+    monkeypatch.setenv("EFT_CONFIG_TOML", older)
+    if parts:
+        packed = base64.b64encode(gzip.compress(older.encode())).decode()
+        monkeypatch.setenv("EFT_CONFIG_TOML_GZ_1", f"1:{hashlib.sha256(packed.encode()).hexdigest()[:16]}:{packed}")
+
+    assert run_sh(tmp_path, stored)[0] == 0
+    assert (tmp_path / "app" / "config.toml").exists() is not parts
 
 
 def test_a_new_empty_bucket_still_runs(tmp_path, r2):

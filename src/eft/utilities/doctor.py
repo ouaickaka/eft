@@ -11,7 +11,7 @@ from eft.utilities import config
 def checks() -> list[tuple[str, bool, str]]:
     """(name, ok, detail) rows. Never prints secret values."""
     rows: list[tuple[str, bool, str]] = []
-    rows.append(("config", config.CONFIG_FILE.exists() or bool(os.environ.get("EFT_CONFIG_TOML")), str(config.CONFIG_FILE)))
+    rows.append(("config", True, config.CONFIG_SOURCE))  # loading it is the check: a bad one stops eft before this
     required = ("name", "email", "phone", "location", "linkedin")
     missing = [key for key in required if not str(config.PROFILE_FIELDS.get(key, "")).strip()]
     rows.append(("profile", not missing, "complete" if not missing else f"missing: {', '.join(missing)}"))
