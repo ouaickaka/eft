@@ -7,6 +7,7 @@ import base64
 import gzip
 import hashlib
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -15,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from eft.contracts import EftError
+from eft.clients import cli
+from eft.contracts import EftError, SendStoreError
 from eft.engines import selection_engine
 from eft.managers import apply_manager, summary_manager
 from eft.resource_access import application_access, job_store
@@ -164,7 +166,7 @@ def test_the_same_role_found_again_under_another_id_is_not_sent(r2, monkeypatch)
 
 def test_nothing_is_sent_when_the_record_cannot_be_stored_first(r2, monkeypatch):
     stored_state(r2, "1")
-    monkeypatch.setenv("FAKE_RCLONE_FAIL", "copyto")
+    monkeypatch.setenv("FAKE_RCLONE_FAIL", "submitting.json")  # the check before the first form still passes
     route = Route()
 
     (run,) = apply(monkeypatch, route)
@@ -183,16 +185,57 @@ def test_a_form_the_site_did_not_take_leaves_no_record_anywhere(r2, monkeypatch)
     assert not list((r2 / "data").rglob("submitting.json"))
 
 
+@pytest.mark.parametrize(("fail", "step"), [("copyto", "written"), ("deletefile", "deleted")])
+def test_no_form_is_opened_when_a_record_cannot_be_written_and_deleted(r2, monkeypatch, fail, step):
+    stored_state(r2, "1")
+    monkeypatch.setenv("FAKE_RCLONE_FAIL", fail)
+    route = Route()
+    monkeypatch.setattr(route, "open", lambda _job: pytest.fail("a form was opened"))
+
+    with pytest.raises(SendStoreError, match=f"could not be {step}"):
+        apply(monkeypatch, route)
+
+    assert route.submitted == 0 and not list(config.DATA_DIR.glob("send-check-*"))
+
+
+def test_the_check_leaves_nothing_behind_and_writes_a_new_file_each_time(r2, monkeypatch):
+    stored_state(r2, "1")
+
+    def names() -> list[str]:
+        return sorted(p.relative_to(r2).as_posix() for p in r2.rglob("*") if p.is_file())
+
+    before = names()
+
+    application_access.check_send_records_can_be_stored()
+    application_access.check_send_records_can_be_stored()
+
+    assert names() == before and not list(config.DATA_DIR.glob("send-check-*"))
+    calls = Path(os.environ["FAKE_R2"] + ".log").read_text().splitlines()
+    assert [c.split()[0] for c in calls] == ["copyto", "deletefile"] * 2
+    assert calls[0] != calls[2]
+
+
+def test_apply_auto_exits_6_and_logs_what_rclone_said_without_the_keys(r2, monkeypatch, caplog):
+    monkeypatch.setenv("FAKE_RCLONE_FAIL", "copyto")
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "very-secret-key")
+
+    with caplog.at_level(logging.WARNING):
+        assert cli.main(["apply", "--auto"]) == 6
+
+    assert "status code: 403" in caplog.text and "[R2_SECRET_ACCESS_KEY]" in caplog.text
+    assert "very-secret-key" not in caplog.text
+
+
 # --- cloudflare/run.sh ------------------------------------------------------------------------------------
 
 
-def run_sh(tmp_path: Path, r2: Path, mode: str = "all", *, fail: str = "", secrets: bool = True):
-    """run.sh in an empty container, with an eft that only notes what it was asked to do."""
+def run_sh(tmp_path: Path, r2: Path, mode: str = "all", *, fail: str = "", secrets: bool = True, exits: str = ""):
+    """run.sh in an empty container, with an eft that only notes what it was asked to do. `exits` is shell to end it with."""
     app = tmp_path / "app"
     shutil.rmtree(app, ignore_errors=True)
     app.mkdir()
     eft = tmp_path / "tools" / "eft"
-    eft.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path / "eft.log"}"\n')
+    eft.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path / "eft.log"}"\n{exits}\n')
     eft.chmod(0o755)
     env = {**os.environ, "EFT_APP_DIR": str(app), "EFT_RUN_MODE": mode, "FAKE_RCLONE_FAIL": fail}
     env.pop("EFT_PROFILE_KEY", None)
@@ -261,6 +304,29 @@ def test_a_state_that_cannot_be_stored_at_the_end_is_its_own_exit_code(tmp_path,
     status, _ran = run_sh(tmp_path, stored, fail="sync data r2:bucket/data")
 
     assert status == 4
+
+
+@pytest.mark.parametrize(
+    ("exits", "expected"),
+    [
+        ('[ "$1" != apply ] || exit 6', 6),
+        ('[ "$1" != apply ] || exit 6; exit 1', 6),  # later steps failing do not hide why nothing was sent
+        ('[ "$1" != actions ] || exit 1', 1),
+    ],
+)
+def test_the_exit_code_says_why_nothing_was_sent(tmp_path, stored, exits, expected):
+    status, ran = run_sh(tmp_path, stored, exits=exits)
+
+    assert status == expected and len(ran) == 4
+
+
+def test_rclone_is_told_not_to_create_the_bucket(tmp_path, stored):
+    """The R2 key may only touch objects, and the image's rclone creates the bucket before a single new file."""
+    seen = tmp_path / "seen"
+
+    run_sh(tmp_path, stored, exits=f'echo "$RCLONE_CONFIG_R2_NO_CHECK_BUCKET" > "{seen}"')
+
+    assert seen.read_text() == "true\n"
 
 
 def test_without_the_r2_secrets_nothing_runs(tmp_path, stored):

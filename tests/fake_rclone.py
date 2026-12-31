@@ -25,6 +25,8 @@ def main(argv: list[str]) -> int:
         log.write(" ".join(argv) + "\n")
     fail = os.environ.get("FAKE_RCLONE_FAIL")
     if fail and fail in " ".join(argv):
+        key = os.environ.get("R2_SECRET_ACCESS_KEY", "")
+        print(f"Failed: AccessDenied: Access Denied\n\tstatus code: 403, key {key}", file=sys.stderr)
         return 1
     excluded = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--exclude"]
     command, *paths = [a for i, a in enumerate(argv) if not a.startswith("-") and (i == 0 or argv[i - 1] != "--exclude")]

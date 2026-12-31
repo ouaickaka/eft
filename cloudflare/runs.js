@@ -16,6 +16,7 @@ const EXIT_REASONS = {
   3: "could not restore its state: it applied to nothing, and the figures here are from before it",
   4: "could not store its state: the figures here may be old, and applications may be missing from them",
   5: "could not read its config: it did nothing, and the figures here are from before it",
+  6: "could not store a send record: it opened no application form and sent none",
 };
 
 export async function readStatus(env) {

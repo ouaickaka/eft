@@ -20,6 +20,10 @@ class EftError(Exception):
     """An expected, reportable failure: missing secret, failed source, render error, bad option."""
 
 
+class SendStoreError(EftError):
+    """A send record cannot be stored, so nothing may be sent."""
+
+
 class OfflineError(EftError):
     """A call that would reach the network was refused by the run's network policy (see utilities/http.Policy)."""
 

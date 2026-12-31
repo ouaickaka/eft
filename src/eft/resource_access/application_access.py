@@ -25,15 +25,18 @@ import logging
 import os
 import re
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
-from eft.contracts import Answer, EftError, FormQuestion, StoredJob
+from eft.contracts import Answer, EftError, FormQuestion, SendStoreError, StoredJob
 from eft.resource_access import raw_store
 from eft.utilities import config
 
 log = logging.getLogger(__name__)
 REMOTE_ENV = "EFT_STATE_REMOTE"
+# Never logged, even when rclone repeats one in an error.
+SECRET_ENV = ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ACCOUNT_ID")
 APPLICATION_KIND = "application"  # bronze kind: one payload per run record
 RUN_FILE = "run.json"
 SUBMITTING_FILE = "submitting.json"
@@ -145,7 +148,41 @@ def _remote(command: str, path: Path) -> None:
         return
     target = f"{base}/{path.relative_to(config.DATA_DIR).as_posix()}"
     args = ["copyto", str(path), target] if command == "save" else ["deletefile", target]
-    subprocess.run(["rclone", *args], check=True, capture_output=True, timeout=120)
+    try:
+        subprocess.run(["rclone", *args], check=True, capture_output=True, timeout=120)
+    except subprocess.SubprocessError as exc:
+        log.warning("rclone %s failed: %s", args[0], _last_lines(exc.stderr))
+        raise
+
+
+def _last_lines(output: bytes | None) -> str:
+    """The end of what rclone said, without the storage account or keys."""
+    text = (output or b"").decode(errors="replace")
+    for name in SECRET_ENV:
+        if os.environ.get(name):
+            text = text.replace(os.environ[name], f"[{name}]")
+    return " | ".join(line[:300] for line in text.strip().splitlines()[-3:]) or "(no message)"
+
+
+def check_send_records_can_be_stored() -> None:
+    """Write a small record to the stored copy and delete it again. Raises when either fails: then nothing can be sent.
+    The name is new each time, because overwriting a file that exists can work where writing a new one does not."""
+    if not os.environ.get(REMOTE_ENV):
+        return
+    path = config.DATA_DIR / f"send-check-{uuid.uuid4().hex}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}\n")
+    step = "written"
+    try:
+        _remote("save", path)
+        step = "deleted"
+        _remote("remove", path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SendStoreError(
+            f"nothing applied: a send record could not be {step} in storage ({type(exc).__name__}); see the rclone message above"
+        ) from exc
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def _put_send_record(job_key: tuple[str, str], record: dict[str, Any]) -> Path:

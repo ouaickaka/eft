@@ -10,12 +10,13 @@ import logging
 from datetime import date
 
 from eft.clients import steps
-from eft.contracts import EftError
+from eft.contracts import EftError, SendStoreError
 from eft.managers import actions_manager, apply_manager, ops_manager, query_manager, search_manager, summary_manager, tracking_manager
 from eft.utilities import config, doctor, http
 from eft.utilities.logging import configure
 
 log = logging.getLogger("eft")
+NO_SEND_STORE = 6  # apply --auto: no send record can be stored (cloudflare/run.sh and runs.js read it)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -146,7 +147,11 @@ def _apply(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.auto and (args.url or args.login or args.check_routes or args.submit or args.dry_run or args.job or args.route):
         parser.error("--auto runs on its own")
     if args.auto:
-        runs = apply_manager.auto(max_sent=args.max)
+        try:
+            runs = apply_manager.auto(max_sent=args.max)
+        except SendStoreError as exc:
+            log.error("%s", exc)
+            return NO_SEND_STORE
         _print_runs(runs)
         return 1 if any(run.status == "failed" and "Error" in (run.error or "") for run in runs) else 0
     if args.url and (args.login or args.check_routes or args.submit or args.job or args.route):

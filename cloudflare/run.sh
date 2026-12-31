@@ -1,7 +1,8 @@
 #!/bin/sh
 # Cloudflare Container entry point: R2 state restore -> eft daily + capped apply -> R2 state sync.
 # The container's disk starts empty, so a run that cannot restore its state does nothing: it applies to no job and leaves
-# R2 as it is. Exit 3 says so, and exit 4 that the state could not be stored at the end (cloudflare/runs.js reads both).
+# R2 as it is. Exit 3 says so, exit 4 that the state could not be stored at the end, and exit 6 (from eft apply) that a send
+# record could not be stored, so nothing was sent (cloudflare/runs.js reads them).
 set -u
 cd "${EFT_APP_DIR:-/app}" || exit 1
 
@@ -15,6 +16,8 @@ export RCLONE_CONFIG_R2_PROVIDER=Cloudflare
 export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
 export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
 export RCLONE_CONFIG_R2_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+# A key limited to one bucket's objects may not create buckets, which this image's rclone tries before a single new file.
+export RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
 # eft copies each send record here as it happens (resource_access/application_access.py).
 export EFT_STATE_REMOTE="r2:${R2_BUCKET}/data"
 # A config that cannot be read stops here: going on would drop the owner's queued actions without doing them.
@@ -62,14 +65,18 @@ if [ -n "${EFT_CONFIG_TOML:-}" ] && ! env | grep -q '^EFT_CONFIG_TOML_GZ_[1-9]';
 fi
 
 status=0
+# The last failing step gives the exit code, except that 6 is kept: it says why nothing was sent.
+step() {
+  "$@" || { code=$?; [ "$status" = 6 ] || status=$code; }
+}
 if [ "$mode" = "daily" ] || [ "$mode" = "all" ]; then
-  eft daily || status=$?
+  step eft daily
 fi
 if [ "$mode" = "apply" ] || [ "$mode" = "all" ]; then
-  eft apply --auto --max "${EFT_APPLY_MAX:-8}" || status=$?
+  step eft apply --auto --max "${EFT_APPLY_MAX:-8}"
 fi
-eft actions || status=$?
-eft summary || status=$?
+step eft actions
+step eft summary
 
 if [ "$mode" = "actions" ]; then
   rclone sync data "r2:${R2_BUCKET}/data" $COMMON --exclude 'bronze/**' || status=4

@@ -513,6 +513,7 @@ def auto(
     ctx = _Context(db, _models(decisions), clock, clock().date().isoformat())
     _recover_sends(db)
     applied_today = _applied_on(db, ctx.today)
+    application_access.check_send_records_can_be_stored()  # before any form is filled for nothing
     runs: list[ApplicationRun] = []
     sent = [0]
     tried_by_route: dict[str, int] = {}
